@@ -1,0 +1,283 @@
+/* Dashboard de quinielas. Un solo acento (verde) para lo vivo, lo acertado y
+   lo cobrado; el resto es neutro. Tema claro u oscuro según el sistema. */
+
+:root {
+  color-scheme: light dark;
+  --fondo: #f4f5f7;
+  --superficie: #ffffff;
+  --superficie-2: #eceef1;
+  --linea: #d9dde3;
+  --texto: #15181d;
+  --texto-2: #5a6270;
+  --texto-3: #8a919c;
+  --acento: #0f8a5f;
+  --acento-suave: #dff3ea;
+  --negativo: #b3261e;
+  --radio: 10px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fondo: #0f1115;
+    --superficie: #171a20;
+    --superficie-2: #20242c;
+    --linea: #2a2f38;
+    --texto: #e9ebef;
+    --texto-2: #a3abb8;
+    --texto-3: #6f7784;
+    --acento: #34c98e;
+    --acento-suave: #123b2d;
+    --negativo: #ff8a80;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--fondo);
+  color: var(--texto);
+  font: 16px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+main, .cab, footer { max-width: 760px; margin: 0 auto; padding: 0 16px; }
+
+.cab { padding-top: 24px; }
+
+.cab h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.cab h1 span { color: var(--texto-2); font-weight: 500; }
+
+.estado { margin: 4px 0 16px; color: var(--texto-2); font-size: 0.875rem; }
+
+.aviso {
+  max-width: 760px;
+  margin: 12px auto 0;
+  padding: 12px 16px;
+  border-radius: var(--radio);
+  background: var(--negativo);
+  color: #fff;
+  font-size: 0.9rem;
+}
+
+.panel {
+  margin-bottom: 20px;
+  padding: 18px 16px 12px;
+  background: var(--superficie);
+  border-radius: var(--radio);
+}
+
+.banda {
+  margin-bottom: 20px;
+  padding: 16px;
+  background: var(--superficie);
+  border-radius: var(--radio);
+}
+
+.cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 8px 16px;
+  margin-bottom: 14px;
+}
+
+.cabecera h2 {
+  margin: 2px 0 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.etiqueta {
+  display: block;
+  color: var(--texto-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.fuente { color: var(--texto-2); font-size: 0.8125rem; }
+.fuente.error { color: var(--negativo); }
+
+.nota { margin: 12px 2px 4px; color: var(--texto-2); font-size: 0.8125rem; }
+
+.positivo { color: var(--acento); }
+.negativo { color: var(--negativo); }
+
+/* Balance: cifras en línea, sin cajas */
+.banda .cifras {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.banda .cifra b { display: block; font-size: 1.375rem; font-weight: 650; letter-spacing: -0.01em; }
+.banda .cifra small { font-size: 0.875rem; font-weight: 500; color: var(--texto-2); }
+
+/* Resumen de la jornada en juego */
+.resumen { margin-bottom: 14px; }
+
+.columnas {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.columna {
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--superficie-2);
+  border-radius: var(--radio);
+}
+
+.columna .etiqueta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.columna b { display: inline-block; font-size: 1.75rem; font-weight: 650; line-height: 1.1; letter-spacing: -0.02em; }
+.columna small { margin-left: 6px; color: var(--texto-2); font-size: 0.8125rem; }
+
+.progreso { margin: 10px 0 0; color: var(--texto-2); font-size: 0.875rem; }
+.progreso span { display: block; }
+.progreso b { color: var(--texto); font-weight: 600; }
+
+/* Rejilla de partidos: la casilla de 1 · X · 2 del boleto en papel */
+.rejilla { display: flex; flex-direction: column; }
+
+.fila {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--linea);
+}
+
+.fila .pos { color: var(--texto-3); font-size: 0.8125rem; text-align: right; }
+
+.equipos { display: flex; flex-direction: column; min-width: 0; }
+.equipos b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.equipos b + b { color: var(--texto-2); font-weight: 400; }
+
+.marcador { display: flex; flex-direction: column; align-items: flex-end; }
+.marcador b { font-weight: 650; font-size: 1rem; }
+.marcador small { color: var(--texto-2); font-size: 0.75rem; white-space: nowrap; }
+.marcador.vivo b { font-size: 1.125rem; }
+.marcador.vivo small { color: var(--acento); font-weight: 600; }
+
+.casillas { display: flex; gap: 4px; }
+
+.casilla {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 2.1rem;
+  height: 2.6rem;
+  border: 1px solid var(--linea);
+  border-radius: 6px;
+  color: var(--texto-3);
+  line-height: 1;
+}
+
+.casilla b { font-size: 0.9375rem; font-weight: 600; }
+.casilla em { margin-top: 3px; font-size: 0.625rem; font-style: normal; font-weight: 700; letter-spacing: 0.02em; }
+
+.casilla.jugada { border-color: var(--texto-2); color: var(--texto); }
+
+.casilla.resultado {
+  border-color: var(--texto);
+  box-shadow: inset 0 0 0 1px var(--texto);
+  color: var(--texto);
+}
+
+.casilla.fallada { color: var(--texto-3); border-color: var(--linea); }
+.casilla.fallada em { text-decoration: line-through; }
+
+.casilla.acierto { background: var(--acento); border-color: var(--acento); color: #fff; }
+
+.fila.en-juego .equipos b:first-child { color: var(--acento); }
+
+/* Histórico */
+.jornadas { margin: 0; padding: 0; list-style: none; }
+
+.jornadas details { border-top: 1px solid var(--linea); }
+
+.jornadas summary { padding: 10px 0 10px 1.25rem; cursor: pointer; font-size: 0.9375rem; }
+
+.resumen-fila {
+  display: grid;
+  grid-template-columns: 2.6rem 5.2rem 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.jornada-num { font-weight: 650; }
+.jornada-fecha, .jornada-pleno { color: var(--texto-2); }
+.jornada-cobro { font-weight: 600; text-align: right; }
+
+.detalle { padding-bottom: 8px; }
+
+footer { padding: 8px 16px 32px; color: var(--texto-3); font-size: 0.8125rem; }
+
+/* Esqueleto mientras llega data.json */
+.esqueleto {
+  height: 2.75rem;
+  margin-bottom: 20px;
+  border-radius: var(--radio);
+  background: var(--superficie-2);
+}
+
+@media (max-width: 480px) {
+  .banda .cifras { grid-template-columns: repeat(2, 1fr); }
+  .columnas { grid-template-columns: repeat(2, 1fr); }
+  .fila { grid-template-columns: 1rem minmax(0, 1fr) auto auto; gap: 6px; }
+  .equipos { font-size: 0.875rem; }
+  .marcador.previsto small { display: none; }
+  .casilla { width: 1.8rem; height: 2.4rem; }
+  .casillas { gap: 3px; }
+  .resumen-fila { grid-template-columns: 2.4rem 4.4rem 1fr auto; }
+  .jornada-pleno { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .marcador.vivo small::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 5px;
+    border-radius: 50%;
+    background: var(--acento);
+    vertical-align: 1px;
+    animation: latido 1.6s ease-in-out infinite;
+  }
+  @keyframes latido { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marcador.vivo small::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 5px;
+    border-radius: 50%;
+    background: var(--acento);
+    vertical-align: 1px;
+  }
+}
+
+@media print {
+  .fuente, footer { display: none; }
+}

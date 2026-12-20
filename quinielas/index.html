@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <title>Quinielas</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="cab">
+    <h1>Quiniela <span id="temporada"></span></h1>
+    <p id="generado" class="estado">Cargando datos oficiales…</p>
+  </header>
+
+  <div id="error" class="aviso" role="alert" hidden></div>
+
+  <main>
+    <section id="en-juego" class="panel" aria-label="Jornada en juego" hidden></section>
+    <section id="balance" class="banda" aria-label="Balance de la temporada">
+      <div class="esqueleto"></div>
+    </section>
+    <section id="proximo" class="panel" aria-label="Próximo boleto" hidden></section>
+    <section id="historico" class="panel" aria-label="Histórico de jornadas">
+      <div class="esqueleto"></div>
+      <div class="esqueleto"></div>
+      <div class="esqueleto"></div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Resultados, aciertos y premios: escrutinio oficial de cada jornada. Marcador en vivo: ESPN, fuente no oficial que puede retrasarse o no cubrir un partido. Este panel no estima premios hasta el escrutinio.</p>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
