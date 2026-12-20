@@ -1,6 +1,6 @@
 # iggykimi.github.io
 
-GitHub Pages user site. It hosts the public pages that Google Play needs for my Android apps.
+Personal portfolio in [English](https://iggykimi.github.io/) and [Spanish](https://iggykimi.github.io/es.html). It hosts the public pages that Google Play needs for my Android apps.
 
 | Path | URL |
 |---|---|
