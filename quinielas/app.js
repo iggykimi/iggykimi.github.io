@@ -1,6 +1,5 @@
-// Dashboard de las quinielas: lee data/data.json (estado oficial del repo,
-// actualizado en cada ciclo) y completa la jornada en juego con el marcador
-// público de ESPN desde el navegador. Sin dependencias ni claves.
+// Panel en vivo de La Quiniela: lee data/data.json (estado oficial del repo)
+// y completa la jornada en juego con marcadores de ESPN desde el navegador.
 
 import {
   aciertosLinea, buscaEvento, diasAConsultar, estadoPartido, plenoVivo,
@@ -9,20 +8,37 @@ import {
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard';
 const COLUMNAS = ['A', 'B', 'C', 'D'];
 const SIGNOS = ['1', 'X', '2'];
+const ESTRATEGIAS = {
+  bayes_kelly14_hs: 'Kelly HS',
+  bayes_kelly15: 'Kelly bayesiano',
+  '3mas1_bote': '3+1 Bote',
+  '3mas1': '3+1',
+  max_p_cash: 'Máx. cobro',
+  coverage11: 'Cobertura 11',
+  exact14: 'Exacto 14',
+  legado_s4: 'Legado',
+};
 const DINERO = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
 const DIA = new Intl.DateTimeFormat('es-ES', {
   timeZone: 'Europe/Madrid', weekday: 'short', day: 'numeric', month: 'short',
 });
-const HORA = new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' });
-const RELOJ = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const MS_VIVO = 30 * 1000;       // hay partidos en juego
-const MS_PROXIMO = 2 * 60 * 1000; // quedan partidos por empezar en menos de 3 h
-const MS_DATOS = 10 * 60 * 1000;  // nada en juego: solo refrescar data.json
+const FECHA_CORTA = new Intl.DateTimeFormat('es-ES', {
+  timeZone: 'Europe/Madrid', day: 'numeric', month: 'short',
+});
+const HORA = new Intl.DateTimeFormat('es-ES', {
+  timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit',
+});
+const RELOJ = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit' });
+const MS_VIVO = 30 * 1000;
+const MS_PROXIMO = 2 * 60 * 1000;
+const MS_DATOS = 10 * 60 * 1000;
 
 let datos = null;
-let eventos = new Map();      // id de ESPN → evento de la última consulta
-let consulta = null;         // {objetivos: Set, ultimo: Date, error}
-let abiertas = new Set();     // jornadas desplegadas del histórico
+let eventos = new Map();
+let consulta = null;      // {objetivos: Set, ultimo: Date, error}
+let abiertas = new Set(); // jornadas desplegadas del histórico
+let colActiva = null;     // null = todas | 0..3 = columna A..D resaltada
+let ultimoAnuncio = '';
 let ultimaCarga = 0;
 let temporizador = null;
 let ocupado = false;
@@ -31,19 +47,48 @@ const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[c]));
-const jornadaDe = (n) => (n === datos?.proximo?.jornada ? datos.proximo : datos?.jornadas.find((j) => j.jornada === n) ?? null);
+const jornadaDe = (n) => (
+  n === datos?.proximo?.jornada
+    ? datos.proximo
+    : datos?.jornadas.find((j) => j.jornada === n) ?? null
+);
 const porcentaje = (x) => `${(x * 100).toFixed(1).replace('.', ',')} %`;
+const nombreEstrategia = (id) => ESTRATEGIAS[id] ?? (id ? String(id) : 'Legado');
+
+function fechaCorta(iso) {
+  if (!iso) return '';
+  const d = new Date(`${String(iso).slice(0, 10)}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? String(iso) : FECHA_CORTA.format(d);
+}
+
+function anunciar(texto) {
+  const nodo = $('#estado-vivo');
+  if (!nodo) return;
+  let msg = String(texto ?? '');
+  if (msg && msg === ultimoAnuncio) msg += '\u00A0';
+  ultimoAnuncio = msg;
+  nodo.textContent = msg;
+}
+
+function quitarEsqueleto(el) {
+  if (!el) return;
+  el.removeAttribute?.('aria-busy');
+  el.removeAttribute?.('aria-hidden');
+  el.classList?.remove('skeleton');
+}
 
 // ------------------------------------------------------------------ datos ---
 
 async function cargarDatos() {
   const resp = await fetch(`data/data.json?t=${Date.now()}`, { cache: 'no-store' });
-  if (!resp.ok) throw new Error(`data.json HTTP ${resp.status}`);
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  const prevEnJuego = datos?.en_juego ?? null;
   datos = await resp.json();
+  if (datos.en_juego !== prevEnJuego) colActiva = null;
   ultimaCarga = Date.now();
   $('#error').hidden = true;
   $('#temporada').textContent = datos.temporada ?? '';
-  $('#generado').textContent = `Datos oficiales actualizados a las ${RELOJ.format(new Date(datos.generado_en))}`;
+  $('#generado').textContent = `Actualizado ${RELOJ.format(new Date(datos.generado_en))}`;
   renderBalance();
   renderProximo();
   renderHistorico();
@@ -52,7 +97,7 @@ async function cargarDatos() {
 
 async function fetchESPN(dia) {
   const resp = await fetch(`${ESPN}?dates=${dia}&limit=1000`);
-  if (!resp.ok) throw new Error(`ESPN HTTP ${resp.status}`);
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   const json = await resp.json();
   return json.events ?? [];
 }
@@ -79,7 +124,7 @@ function objetivos() {
   return out;
 }
 
-async function sondear() {
+async function sondear({ manual = false } = {}) {
   if (!datos || ocupado) return;
   const nums = objetivos();
   if (!nums.length) {
@@ -93,7 +138,9 @@ async function sondear() {
   for (const n of nums) diasAConsultar(jornadaDe(n), estadosDe(jornadaDe(n))).forEach((d) => dias.add(d));
   let error = null;
   try {
-    eventos = new Map((await Promise.all([...dias].map(fetchESPN))).flat().map((ev) => [String(ev.id), ev]));
+    eventos = new Map(
+      (await Promise.all([...dias].map(fetchESPN))).flat().map((ev) => [String(ev.id), ev]),
+    );
   } catch (exc) {
     error = exc.message || String(exc);
   }
@@ -101,6 +148,7 @@ async function sondear() {
   ocupado = false;
   renderEnJuego();
   renderProximo();
+  if (manual) anunciar(error ? 'ESPN no responde' : 'Marcadores actualizados');
 }
 
 function espera() {
@@ -128,7 +176,7 @@ async function ciclo() {
   } catch (exc) {
     const caja = $('#error');
     caja.hidden = false;
-    caja.textContent = `No se han podido cargar los datos (${exc.message || exc}). Se reintenta en un minuto.`;
+    caja.textContent = `Sin conexión con los datos (${exc.message || exc}). Reintento en 1 min.`;
   }
   clearTimeout(temporizador);
   temporizador = setTimeout(ciclo, $('#error').hidden ? espera() : 60 * 1000);
@@ -138,25 +186,32 @@ async function ciclo() {
 
 function renderBalance() {
   const b = datos.balance;
-  $('#balance').innerHTML = `
+  const el = $('#balance');
+  quitarEsqueleto(el);
+  const coste = `${datos.coste_jornada_eur.toFixed(0)} €/jornada`;
+  const plenos = b.plenos > 0 ? ` · ${b.plenos} ${b.plenos === 1 ? 'pleno' : 'plenos'}` : '';
+  el.innerHTML = `
     <div class="cifras">
       <div class="cifra"><span class="etiqueta">Jugado</span><b>${DINERO.format(b.jugado_eur)}</b></div>
       <div class="cifra"><span class="etiqueta">Cobrado</span><b>${DINERO.format(b.cobrado_eur)}</b></div>
       <div class="cifra"><span class="etiqueta">Balance</span><b class="${b.balance_eur < 0 ? 'negativo' : 'positivo'}">${DINERO.format(b.balance_eur)}</b></div>
-      <div class="cifra"><span class="etiqueta">Jornadas cobradas</span><b>${b.cobradas}<small> de ${b.resueltos}</small></b></div>
+      <div class="cifra"><span class="etiqueta">Cobradas</span><b>${b.cobradas}<small> / ${b.resueltos}</small></b></div>
     </div>
-    <p class="nota">Importes verificados en el escrutinio oficial de cada jornada: ${b.resueltos} sobres resueltos de ${b.sobres}, a ${datos.coste_jornada_eur.toFixed(2).replace('.', ',')} € por jornada. En vivo no se estima ningún premio.</p>`;
+    <p class="nota">${b.resueltos} de ${b.sobres} escrutadas · ${coste}${plenos}</p>`;
 }
 
 function resultadoDe(p, estado) {
   if (p.oficial) return { signo: p.oficial, marcador: p.marcador, oficial: true };
-  if (estado.fase === 'final') return { signo: estado.signo, marcador: estado.goles.join('-'), oficial: false };
+  if (estado.fase === 'final') {
+    return { signo: estado.signo, marcador: estado.goles.join('-'), oficial: false };
+  }
   return { signo: null, marcador: null, oficial: false };
 }
 
-function celdas(p, lineas, resultado) {
+function celdas(p, lineas, resultado, filtroCol = null) {
   const porSigno = { 1: [], X: [], 2: [] };
   lineas.forEach((l, k) => {
+    if (filtroCol !== null && k !== filtroCol) return;
     const c = l[p.pos - 1];
     if (c && porSigno[c]) porSigno[c].push(COLUMNAS[k]);
   });
@@ -167,6 +222,7 @@ function celdas(p, lineas, resultado) {
     if (resultado === s) clases.push('resultado');
     if (resultado && jugada && resultado !== s) clases.push('fallada');
     if (resultado === s && jugada) clases.push('acierto');
+    if (filtroCol !== null && !jugada && resultado !== s) clases.push('tenue');
     return `<span class="${clases.join(' ')}"><b>${s}</b>${jugada ? `<em>${porSigno[s].join('')}</em>` : ''}</span>`;
   }).join('');
 }
@@ -175,8 +231,12 @@ function marcadorDe(p, estado, res) {
   if (res.signo !== null) {
     return `<span class="marcador final"><b>${esc(res.marcador ?? '')}</b><small>${res.oficial ? 'Oficial' : 'Final'}</small></span>`;
   }
-  if (estado.fase === 'en') return `<span class="marcador vivo"><b>${estado.goles.join('-')}</b><small>${esc(estado.minuto)}</small></span>`;
-  if (estado.fase === 'descanso') return `<span class="marcador vivo"><b>${estado.goles.join('-')}</b><small>Descanso</small></span>`;
+  if (estado.fase === 'en') {
+    return `<span class="marcador vivo"><b>${estado.goles.join('-')}</b><small>${esc(estado.minuto)}</small></span>`;
+  }
+  if (estado.fase === 'descanso') {
+    return `<span class="marcador vivo"><b>${estado.goles.join('-')}</b><small>Descanso</small></span>`;
+  }
   if (estado.fase === 'prorroga' || estado.fase === 'final_prorroga') {
     return `<span class="marcador"><b>${estado.goles.join('-')}</b><small>Prórroga</small></span>`;
   }
@@ -185,55 +245,108 @@ function marcadorDe(p, estado, res) {
     const f = new Date(p.fecha);
     return `<span class="marcador previsto"><b>${HORA.format(f)}</b><small>${DIA.format(f)}</small></span>`;
   }
-  return '<span class="marcador"><small>Sin horario</small></span>';
+  return '<span class="marcador"><small>Pendiente</small></span>';
 }
 
-function filaPartido(p, lineas, estado) {
+function plenoResultado(j, estado) {
+  if (j.pleno_marcador_oficial || (j.resuelto && typeof j.pleno_acierto === 'boolean')) {
+    return {
+      acierto: j.pleno_acierto,
+      marcador: j.pleno_marcador_oficial ?? null,
+      oficial: true,
+      final: true,
+    };
+  }
+  if (estado.fase === 'final') {
+    return {
+      acierto: plenoVivo(j.pleno, estado.goles),
+      marcador: estado.goles.join('-'),
+      oficial: false,
+      final: true,
+    };
+  }
+  return { acierto: null, marcador: null, oficial: false, final: false };
+}
+
+function filaPartido(p, j, estado, { filtroCol = null, mostrarCasillas = true } = {}) {
   const res = resultadoDe(p, estado);
+  const esPleno = p.pos === 15 && j.n_signos === 14 && Boolean(j.pleno);
   const clases = ['fila'];
   if (estado.fase === 'en' || estado.fase === 'descanso') clases.push('en-juego');
   if (res.signo !== null) clases.push('decidido');
-  const estadoTexto = res.signo !== null
+  if (esPleno) clases.push('pleno');
+  if (!mostrarCasillas) clases.push('sin-casillas');
+
+  let derecha = '';
+  let estadoTexto = res.signo !== null
     ? `Resultado ${res.signo}, marcador ${res.marcador}.`
-    : `Sin resultado${estado.fase === 'sin' ? ' y sin señal en vivo' : ''}.`;
+    : 'Pendiente.';
+
+  if (esPleno) {
+    const pr = plenoResultado(j, estado);
+    const pClases = ['pleno-celda'];
+    if (pr.acierto === true) pClases.push('acierto');
+    else if (pr.acierto === false) pClases.push('fallada');
+    const etiquetaEstado = pr.acierto === true
+      ? (pr.oficial ? 'acertado' : 'acertado provisional')
+      : pr.acierto === false
+        ? (pr.oficial ? 'fallado' : 'fallado provisional')
+        : 'pendiente';
+    estadoTexto = `Pleno ${j.pleno}, ${etiquetaEstado}.`;
+    derecha = `<span class="${pClases.join(' ')}">${esc(j.pleno)}</span>`;
+  } else if (mostrarCasillas) {
+    derecha = `<span class="casillas">${celdas(p, j.lineas ?? [], res.signo, filtroCol)}</span>`;
+  }
+
   return `<div class="${clases.join(' ')}" role="group" aria-label="${esc(`${p.pos}. ${p.local} contra ${p.visitante}. ${estadoTexto}`)}">
-    <span class="pos">${p.pos}</span>
+    <span class="pos">${esPleno ? 'P15' : p.pos}</span>
     <span class="equipos"><b>${esc(p.local)}</b><b>${esc(p.visitante)}</b></span>
-    ${marcadorDe(p, estado, res)}
-    <span class="casillas">${celdas(p, lineas, res.signo)}</span></div>`;
+    ${marcadorDe(p, estado, res)}${derecha}</div>`;
 }
 
 function resumenLineas(j, estados) {
-  const signos = j.partidos.map((p, i) => resultadoDe(p, estados[i]).signo);
-  const decididos = signos.filter((s) => s !== null).length;
+  const signos = [];
+  j.partidos.forEach((p, i) => {
+    if (p.pos <= j.n_signos) signos[p.pos - 1] = resultadoDe(p, estados[i]).signo;
+  });
+  const decididos = signos.filter((s) => s !== null && s !== undefined).length;
   const columnas = j.lineas.map((l, k) => {
     const a = aciertosLinea(l, signos);
-    return `<div class="columna"><span class="etiqueta">Columna ${COLUMNAS[k]}</span><b>${a.aciertos}</b><small>máx. ${a.maximo}</small></div>`;
+    const clases = ['columna'];
+    if (colActiva === k) clases.push('activa');
+    if (a.aciertos >= 10) clases.push('en-premios');
+    else if (a.maximo < 10) clases.push('sin-opcion');
+    const pct = Math.min(100, Math.round((a.aciertos / 10) * 100));
+    const estadoCol = a.aciertos >= 10 ? 'en premios' : `máx. ${a.maximo}`;
+    return `<button type="button" class="${clases.join(' ')}" data-col="${k}" aria-pressed="${colActiva === k}">
+      <span class="etiqueta">Col. ${COLUMNAS[k]}</span>
+      <span class="columna-num"><b>${a.aciertos}</b><small>${estadoCol}</small></span>
+      <span class="barra-col" aria-hidden="true"><i style="width:${pct}%"></i></span>
+    </button>`;
   }).join('');
-  const pleno = j.partidos[14] ? plenoEstadoDe(j, estados[14] ?? { fase: 'sin' }) : 'sin datos';
-  return `<div class="resumen" aria-live="polite">
+
+  const pCobro = j.p_cobro !== null && j.p_cobro !== undefined
+    ? `<span>Cobro est. <b>${porcentaje(j.p_cobro)}</b></span>`
+    : '';
+  const filtroNota = colActiva !== null
+    ? `<span>Viendo col. <b>${COLUMNAS[colActiva]}</b></span>`
+    : '';
+  return `<div class="resumen">
     <div class="columnas">${columnas}</div>
-    <p class="progreso"><span>${decididos} de ${j.n_signos} partidos con resultado.</span>
-    <span>Pleno <b>${esc(j.pleno ?? '-')}</b> (${esc(j.pleno_partido ?? '')}): ${pleno}.</span>
-    <span>Probabilidad de cobrar estimada al congelar el sobre: ${j.p_cobro === null ? 'sin datos' : porcentaje(j.p_cobro)}.</span></p>
+    <div class="meta-bar">
+      <div class="meta-datos">
+        <span><b>${decididos}/${j.n_signos}</b> decididos</span>
+        ${pCobro}${filtroNota}
+      </div>
+      <button type="button" class="btn-accion" data-accion="copiar">Copiar A–D</button>
+    </div>
   </div>`;
 }
 
-function plenoEstadoDe(j, estado) {
-  if (j.pleno_marcador_oficial) {
-    return `<b>${esc(j.pleno_marcador_oficial)}</b> ${j.pleno_acierto ? 'acertado' : 'fallado'} (oficial)`;
-  }
-  if (estado.fase === 'final') {
-    return `<b>${estado.goles.join('-')}</b> ${plenoVivo(j.pleno, estado.goles) ? 'acertado' : 'fallado'} (provisional)`;
-  }
-  if (estado.fase === 'en' || estado.fase === 'descanso') return `en juego, ${estado.goles.join('-')} (provisional)`;
-  return 'pendiente';
-}
-
 function fuenteDe(j) {
-  if (!consulta || !consulta.objetivos.has(j.jornada)) return 'Sin consulta en vivo';
-  if (consulta.error) return `ESPN sin respuesta (${esc(consulta.error)})`;
-  return `Marcador de ESPN consultado a las ${RELOJ.format(consulta.ultimo)}`;
+  if (!consulta || !consulta.objetivos.has(j.jornada)) return 'Sin directo';
+  if (consulta.error) return `ESPN sin señal`;
+  return `ESPN · ${RELOJ.format(consulta.ultimo)}`;
 }
 
 function renderEnJuego() {
@@ -246,14 +359,32 @@ function renderEnJuego() {
   }
   caja.hidden = false;
   const estados = estadosDe(j);
+  const hayVivo = estados.some((e) => e.fase === 'en' || e.fase === 'descanso');
+  const decididos = j.partidos.reduce(
+    (acc, p, i) => acc + (p.pos <= j.n_signos && resultadoDe(p, estados[i]).signo !== null ? 1 : 0),
+    0,
+  );
+  const estadoBadge = hayVivo
+    ? '<span class="punto-vivo" aria-hidden="true"></span>En vivo'
+    : decididos === j.n_signos
+      ? 'Finalizada'
+      : 'En juego';
+  const etiquetaEst = nombreEstrategia(j.estrategia);
   caja.innerHTML = `
     <header class="cabecera">
-      <div><span class="etiqueta">En juego · jornada ${j.jornada}</span><h2>${esc(j.estrategia ?? '')}</h2></div>
-      <span class="fuente${consulta?.error ? ' error' : ''}">${fuenteDe(j)}</span>
+      <div class="cabecera-izq">
+        <h2 id="h-en-juego">Jornada ${j.jornada}</h2>
+        <span class="pill${hayVivo ? ' vivo' : ''}">${estadoBadge}</span>
+        <span class="pill" data-estrategia="${esc(j.estrategia ?? '')}">${esc(etiquetaEst)}</span>
+      </div>
+      <div class="cabecera-der">
+        <span class="fuente${consulta?.error ? ' error' : ''}">${fuenteDe(j)}</span>
+        <button type="button" class="btn-accion" data-accion="refrescar" aria-label="Actualizar marcadores">Actualizar</button>
+      </div>
     </header>
     ${resumenLineas(j, estados)}
-    <div class="rejilla">${j.partidos.map((p, i) => filaPartido(p, j.lineas, estados[i])).join('')}</div>
-    <p class="nota">Aciertos provisionales hasta el escrutinio oficial. Marcadores de ESPN (fuente no oficial); si hay prórroga, el signo espera al escrutinio.</p>`;
+    <div class="rejilla">${j.partidos.map((p, i) => filaPartido(p, j, estados[i], { filtroCol: colActiva })).join('')}</div>
+    <p class="nota">Provisional hasta escrutinio oficial. Pulsa A–D para aislar una columna.</p>`;
 }
 
 function renderProximo() {
@@ -266,47 +397,116 @@ function renderProximo() {
   }
   caja.hidden = false;
   const estados = estadosDe(j);
-  const cierre = j.cierre ? `${DIA.format(new Date(j.cierre))}, ${HORA.format(new Date(j.cierre))}` : 'sin hora publicada';
+  const cierre = j.cierre
+    ? `${DIA.format(new Date(j.cierre))} · ${HORA.format(new Date(j.cierre))}`
+    : 'por confirmar';
   const primera = j.partidos.map((p) => p.fecha).filter(Boolean).sort()[0];
   const falta = primera ? (new Date(primera).getTime() - Date.now()) / 3600000 : Infinity;
-  const nota = falta < 24
-    ? 'El sobre se congela en el primer ciclo dentro de las 20 h previas al cierre.'
-    : 'Aún sin sobre: se congela en el primer ciclo dentro de las 20 h previas al cierre; hasta entonces no hay apuesta que mostrar.';
   caja.innerHTML = `
     <header class="cabecera">
-      <div><span class="etiqueta">Próximo boleto · jornada ${j.jornada}</span><h2>Cierre ${esc(cierre)}</h2></div>
-      <span class="fuente">${falta < 24 ? 'Comienza en menos de 24 h' : 'Sin sobre todavía'}</span>
+      <div class="cabecera-izq">
+        <span class="pill">Próxima · J${j.jornada}</span>
+        <h2 id="h-proximo">Cierre ${esc(cierre)}</h2>
+      </div>
+      <span class="fuente">${falta < 24 ? 'Empieza en <24 h' : 'Sin apuesta aún'}</span>
     </header>
-    <div class="rejilla">${j.partidos.map((p, i) => filaPartido(p, [], estados[i])).join('')}</div>
-    <p class="nota">${nota}</p>`;
+    <div class="rejilla">${j.partidos.map((p, i) => filaPartido(p, j, estados[i], { mostrarCasillas: false })).join('')}</div>
+    <p class="nota">Apuesta disponible en las 20 h previas al cierre.</p>`;
 }
 
 function renderHistorico() {
+  const el = $('#historico');
+  quitarEsqueleto(el);
   const filas = [...datos.jornadas].sort((a, b) => b.jornada - a.jornada);
-  $('#historico').innerHTML = `
-    <header class="cabecera"><div><span class="etiqueta">Histórico</span><h2>${filas.length} jornadas</h2></div></header>
-    <ol class="jornadas">${filas.map(filaJornada).join('')}</ol>`;
+  const titulo = `${filas.length} ${filas.length === 1 ? 'jornada' : 'jornadas'}`;
+  el.innerHTML = `
+    <header class="cabecera">
+      <div class="cabecera-izq">
+        <h2 id="h-historico">Histórico</h2>
+        <span class="pill">${titulo}</span>
+      </div>
+    </header>
+    <ol class="jornadas" role="list">${filas.map(filaJornada).join('')}</ol>`;
 }
 
 function filaJornada(j) {
-  const pleno = j.pleno_acierto === null || j.pleno_acierto === undefined ? '-' : (j.pleno_acierto ? 'sí' : 'no');
-  const cobro = j.cobrado_eur === null ? (j.resuelto ? 'sin premio' : 'pendiente') : DINERO.format(j.cobrado_eur);
+  const cobrado = (j.cobrado_eur ?? 0) > 0;
+  let cobroTexto = 'En juego';
+  let cobroClase = 'jornada-cobro cero';
+  if (j.resuelto) {
+    if (j.cobrado_eur === null || j.cobrado_eur === undefined) {
+      cobroTexto = '—';
+    } else if (cobrado) {
+      cobroTexto = DINERO.format(j.cobrado_eur);
+      cobroClase = 'jornada-cobro positivo';
+    } else {
+      cobroTexto = '0,00 €';
+    }
+  }
+  const plenoChip = j.pleno_acierto === true
+    ? '<span class="pill acierto">P15</span>'
+    : '';
+  const maxTexto = j.resuelto
+    ? `${j.aciertos_max} ac.`
+    : 'Pendiente';
+  const acCols = Array.isArray(j.aciertos) && j.aciertos.length
+    ? `<span class="detalle-cols">${j.aciertos.map((n, k) => (
+      `<span class="detalle-col${n >= 10 ? ' en-premios' : ''}">${COLUMNAS[k]} ${n}</span>`
+    )).join('')}</span>`
+    : '';
   const sinEstado = { fase: 'sin' };
   return `<li><details data-jornada="${j.jornada}"${abiertas.has(j.jornada) ? ' open' : ''}>
     <summary><span class="resumen-fila">
       <span class="jornada-num">J${j.jornada}</span>
-      <span class="jornada-fecha">${esc(j.fecha_sorteo ?? '')}</span>
-      <span class="jornada-max">${j.resuelto ? `${j.aciertos_max} aciertos` : 'sin escrutar'}</span>
-      <span class="jornada-pleno">Pleno ${pleno}</span>
-      <span class="jornada-cobro${(j.cobrado_eur ?? 0) > 0 ? ' positivo' : ''}">${cobro}</span>
+      <span class="jornada-fecha">${esc(fechaCorta(j.fecha_sorteo))}</span>
+      <span class="jornada-max">${maxTexto}</span>
+      <span class="jornada-pleno">${plenoChip}</span>
+      <span class="${cobroClase}">${cobroTexto}</span>
     </span></summary>
     <div class="detalle">
-      <p class="nota">${esc(j.estrategia ?? 'estrategia legado')} · ${j.n_signos} signos${j.resuelto ? ' · resultado y premio del escrutinio oficial' : ''}.</p>
-      <div class="rejilla">${j.partidos.map((p) => filaPartido(p, j.lineas, sinEstado)).join('')}</div>
+      <div class="detalle-meta">
+        <span>${esc(nombreEstrategia(j.estrategia))}${j.pleno ? ` · Pleno ${esc(j.pleno)}` : ''}</span>
+        ${acCols}
+      </div>
+      <div class="rejilla">${j.partidos.map((p) => filaPartido(p, j, sinEstado)).join('')}</div>
     </div></details></li>`;
 }
 
-// ----------------------------------------------------------------- arranque ---
+// ----------------------------------------------------------------- eventos ---
+
+document.addEventListener('click', async (ev) => {
+  const btnCol = ev.target?.closest?.('button[data-col]');
+  if (btnCol) {
+    const idx = Number(btnCol.dataset.col);
+    colActiva = colActiva === idx ? null : idx;
+    renderEnJuego();
+    anunciar(colActiva === null ? 'Mostrando las cuatro columnas' : `Columna ${COLUMNAS[colActiva]} seleccionada`);
+    return;
+  }
+  const btnAccion = ev.target?.closest?.('button[data-accion]');
+  if (!btnAccion) return;
+  const accion = btnAccion.dataset.accion;
+  if (accion === 'refrescar') {
+    await sondear({ manual: true });
+    return;
+  }
+  if (accion === 'copiar' && datos?.en_juego !== null) {
+    const j = jornadaDe(datos.en_juego);
+    if (!j?.lineas?.length) return;
+    const texto = [
+      ...j.lineas.map((l, k) => `${COLUMNAS[k]}: ${l}`),
+      ...(j.pleno ? [`P15: ${j.pleno}`] : []),
+    ].join('\n');
+    try {
+      await navigator.clipboard?.writeText(texto);
+      btnAccion.textContent = 'Copiado';
+      anunciar('Columnas copiadas');
+      setTimeout(() => { btnAccion.textContent = 'Copiar A–D'; }, 1600);
+    } catch {
+      anunciar('No se pudo copiar');
+    }
+  }
+});
 
 document.addEventListener('toggle', (ev) => {
   const d = ev.target;

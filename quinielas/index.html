@@ -6,32 +6,41 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
-  <title>Quinielas</title>
+  <title>Quiniela · En vivo</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="cab">
-    <h1>Quiniela <span id="temporada"></span></h1>
-    <p id="generado" class="estado">Cargando datos oficiales…</p>
+    <div class="cab-marca">
+      <span class="boleto" aria-hidden="true"><span>1</span><span>X</span><span>2</span></span>
+      <h1>Quiniela</h1>
+      <span id="temporada" class="chip-temp"></span>
+    </div>
+    <p id="generado" class="estado">Cargando…</p>
   </header>
 
+  <p id="estado-vivo" class="visually-hidden" role="status"></p>
   <div id="error" class="aviso" role="alert" hidden></div>
 
   <main>
-    <section id="en-juego" class="panel" aria-label="Jornada en juego" hidden></section>
-    <section id="balance" class="banda" aria-label="Balance de la temporada">
-      <div class="esqueleto"></div>
+    <section id="en-juego" class="panel" aria-labelledby="h-en-juego" hidden></section>
+    <section id="balance" class="banda skeleton" aria-label="Balance de la temporada" aria-busy="true" aria-hidden="true">
+      <div class="cifras">
+        <div class="cifra"><span class="etiqueta">Jugado</span><b>0,00 €</b></div>
+        <div class="cifra"><span class="etiqueta">Cobrado</span><b>0,00 €</b></div>
+        <div class="cifra"><span class="etiqueta">Balance</span><b>0,00 €</b></div>
+        <div class="cifra"><span class="etiqueta">Cobradas</span><b>0/0</b></div>
+      </div>
     </section>
-    <section id="proximo" class="panel" aria-label="Próximo boleto" hidden></section>
-    <section id="historico" class="panel" aria-label="Histórico de jornadas">
-      <div class="esqueleto"></div>
-      <div class="esqueleto"></div>
-      <div class="esqueleto"></div>
+    <section id="proximo" class="panel" aria-labelledby="h-proximo" hidden></section>
+    <section id="historico" class="panel skeleton" aria-labelledby="h-historico" aria-busy="true" aria-hidden="true">
+      <h2 id="h-historico">Histórico</h2>
+      <p>Cargando jornadas de la temporada…</p>
     </section>
   </main>
 
   <footer>
-    <p>Resultados, aciertos y premios: escrutinio oficial de cada jornada. Marcador en vivo: ESPN, fuente no oficial que puede retrasarse o no cubrir un partido. Este panel no estima premios hasta el escrutinio.</p>
+    <p>Oficial: escrutinio SELAE · Directo: ESPN (no oficial; prórrogas esperan a escrutinio).</p>
   </footer>
 
   <script type="module" src="app.js"></script>
