@@ -189,3 +189,33 @@ export function diasAConsultar(jornada, estados, ahora = new Date()) {
 function pad(n) {
   return String(n).padStart(2, '0');
 }
+
+/**
+ * Qué hay que hacer ahora con el boleto.
+ * fase: listo (jugar antes del cierre) | pendiente (aún no toca calcularlo) |
+ *       inminente (ya en ventana, falta la próxima actualización) |
+ *       sin_boleto (cerró sin boleto) | sin_jornada (SELAE no ha publicado otra)
+ */
+export function estadoBoleto(datos, ahora = new Date()) {
+  const enJuego = (datos.jornadas || []).find((j) => j.jornada === datos.en_juego);
+  if (enJuego?.cierre && new Date(enJuego.cierre) > ahora) {
+    return { fase: 'listo', jornada: enJuego, cierre: new Date(enJuego.cierre), disponible: null };
+  }
+  const p = datos.proximo;
+  if (!p) return { fase: 'sin_jornada', jornada: null, cierre: null, disponible: null };
+  if (!p.cierre) return { fase: 'pendiente', jornada: p, cierre: null, disponible: null };
+  const cierre = new Date(p.cierre);
+  const disponible = new Date(cierre.getTime() - (datos.ventana_horas ?? 0) * 3600 * 1000);
+  const fase = cierre <= ahora ? 'sin_boleto' : disponible <= ahora ? 'inminente' : 'pendiente';
+  return { fase, jornada: p, cierre, disponible };
+}
+
+/** «2 días y 14 h», «3 h y 5 min», «12 min». */
+export function tiempoRestante(ms) {
+  const min = Math.max(0, Math.floor(ms / 60000));
+  const dias = Math.floor(min / 1440);
+  const horas = Math.floor((min % 1440) / 60);
+  if (dias) return `${dias} ${dias === 1 ? 'día' : 'días'}${horas ? ` y ${horas} h` : ''}`;
+  if (horas) return `${horas} h${min % 60 ? ` y ${min % 60} min` : ''}`;
+  return `${min} min`;
+}
